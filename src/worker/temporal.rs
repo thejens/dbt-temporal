@@ -276,11 +276,12 @@ pub fn build_worker_options(config: &DbtTemporalConfig) -> WorkerOptions {
         );
         opts.workflow_task_poller_behavior = Some(behavior);
         opts.activity_task_poller_behavior = Some(behavior);
+        opts.nexus_task_poller_behavior = Some(behavior);
         info!(
             minimum = pa.minimum,
             maximum = pa.maximum,
             initial = pa.initial,
-            "poller autoscaling enabled for workflow and activity task pollers"
+            "poller autoscaling enabled"
         );
     }
 
@@ -289,10 +290,8 @@ pub fn build_worker_options(config: &DbtTemporalConfig) -> WorkerOptions {
 
 /// Build a `WorkerTuner` based on the tuning configuration.
 ///
-/// Nexus slots are sized alongside workflow-task slots: this worker serves no
-/// Nexus operations, so the number is never reached, but the supplier is
-/// required and a value tied to the configured concurrency ages better than a
-/// literal.
+/// Nexus slots are sized alongside workflow-task slots: a Nexus request only
+/// starts a workflow, so it costs about what a workflow task does.
 fn build_tuner(config: &DbtTemporalConfig) -> WorkerTuner {
     match &config.worker_tuning {
         WorkerTuningConfig::Fixed {

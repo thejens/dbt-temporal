@@ -57,15 +57,14 @@ path = "src/lib.rs"
 # Core runtime/tuner types come through `temporalio_sdk::runtime`, so the worker
 # needs no direct temporalio-sdk-core dependency (it stays a dev-dependency for
 # the ephemeral test server).
-temporalio-sdk = "1.4.0"
+# `experimental` is what gates serving Nexus operations (src/nexus.rs).
+temporalio-sdk = { version = "1.4.0", features = ["experimental"] }
+# The service-definition macro the SDK's Nexus handlers are written against.
+nexus-rpc = "0.1.0"
 temporalio-client = "1.4.0"
 # otel + prometheus enable the worker-metrics exporters in the telemetry module.
-# `experimental` is enabled here, and only here, for the external payload storage
-# types (`DataConverter::with_external_storage`, the `StorageDriver` trait). The
-# `experimental` features of temporalio-sdk, -client and -workflow gate
-# unrelated behaviour (plugins, interceptors, replay hooks) and stay off; the
-# SDK and client call the storage passes unconditionally, so they pick the
-# feature up through this crate.
+# `experimental` covers the external payload storage types
+# (`DataConverter::with_external_storage`, the `StorageDriver` trait).
 temporalio-common = { version = "1.4.0", features = ["otel", "prometheus", "experimental"] }
 temporalio-macros = "1.4.0"
 # Runtime crate referenced by code the `#[workflow]`/`#[workflow_methods]` macros

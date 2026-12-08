@@ -102,14 +102,9 @@ pub struct DbtTemporalConfig {
     /// (older servers ignore the fields). Controlled by
     /// `TEMPORAL_PRIORITY_SCHEDULING` (default: off).
     pub priority_scheduling: bool,
-    /// Reserved flag to serve `dbt_run` as a Nexus operation for cross-namespace
-    /// invocation. Controlled by `NEXUS_ENABLED` (default: off).
-    ///
-    /// The Temporal Rust SDK does not yet expose a way to register/serve Nexus
-    /// operation handlers (only the caller side, `NexusOperationOptions`, exists),
-    /// so enabling this currently only logs a warning at startup. The flag is kept
-    /// stable now so wiring the handler needs no config change once the SDK ships
-    /// handler support.
+    /// Serve `dbt_run` as a Nexus operation, so callers in other namespaces can
+    /// start it through a Nexus endpoint. Controlled by `NEXUS_ENABLED`
+    /// (default: off).
     pub nexus_enabled: bool,
     /// Offload large Temporal payloads to the artifact store instead of
     /// carrying them in workflow history. `None` (default) keeps every payload

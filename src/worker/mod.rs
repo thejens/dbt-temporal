@@ -25,6 +25,7 @@ use crate::config::{
     DbtTemporalConfig, PriorityScheduling, RegisteredSearchAttributes, SearchAttributeConfig,
     WriteArtifacts, WriteCatalog, WriteRunLog,
 };
+use crate::nexus::DbtNexusHandler;
 use crate::project_registry::ProjectRegistry;
 use crate::workflow::DbtRunWorkflow;
 
@@ -153,6 +154,12 @@ pub async fn connect_and_register(
     worker_options
         .register_workflow::<DbtRunWorkflow>()
         .map_err(|e| anyhow::anyhow!("registering DbtRunWorkflow: {e}"))?;
+    if config.nexus_enabled {
+        worker_options
+            .register_nexus_service(DbtNexusHandler)
+            .context("registering the Nexus service")?;
+        info!("serving dbt_run as a Nexus operation");
+    }
 
     // Worker::new returns Box<dyn Error>; not Send+Sync, so can't .context().
     let worker = Worker::new(&runtime, client, worker_options)
@@ -196,19 +203,6 @@ async fn list_registered_search_attributes(
             std::collections::BTreeSet::new()
         }
     }
-}
-
-/// Startup warning to emit when `NEXUS_ENABLED` is set, or `None`. Extracted so
-/// the gating is unit-testable without starting a worker. The Temporal Rust SDK
-/// can't serve Nexus operation handlers yet, so the flag is currently a no-op —
-/// see [`crate::config::DbtTemporalConfig::nexus_enabled`].
-fn nexus_unsupported_warning(nexus_enabled: bool) -> Option<&'static str> {
-    nexus_enabled.then_some(
-        "NEXUS_ENABLED is set, but the Temporal Rust SDK does not yet support serving Nexus \
-         operation handlers — the flag is reserved and currently has no effect. Until the SDK \
-         ships handler support, expose dbt_run cross-namespace via a Nexus endpoint backed by a \
-         handler in an SDK that supports it (Go/Java/TS/Python).",
-    )
 }
 
 /// Resolve the health-file path when health checks are enabled.
@@ -259,10 +253,6 @@ pub async fn run_worker(config: DbtTemporalConfig) -> Result<()> {
         None
     };
 
-    if let Some(msg) = nexus_unsupported_warning(config.nexus_enabled) {
-        tracing::warn!("{msg}");
-    }
-
     // Installed only now, not before the (possibly long) project load above:
     // a handler replaces SIGINT's default action, and Ctrl-C during startup
     // should still just exit.
@@ -281,12 +271,6 @@ pub async fn run_worker(config: DbtTemporalConfig) -> Result<()> {
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn nexus_unsupported_warning_gated_on_flag() {
-        assert!(nexus_unsupported_warning(false).is_none());
-        assert!(nexus_unsupported_warning(true).is_some_and(|m| m.contains("NEXUS_ENABLED")));
-    }
 
     #[test]
     fn resolve_health_path_precedence() {

@@ -2,7 +2,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use futures::future::{BoxFuture, ready};
 use temporalio_common::data_converters::{
-    DataConverter, ExternalStorage, StorageDriverLimiter, StorageDriverPermit,
+    DataConverter, ExternalStorage, SerializationContextData, StorageDriverLimiter,
+    StorageDriverPermit, WorkflowSerializationContext,
 };
 use temporalio_common::external_storage::{
     StoreTarget, retrieve_external_payloads, store_external_payloads,
@@ -273,10 +274,13 @@ async fn the_sdk_offloads_only_payloads_above_the_threshold() {
     };
     let target = StoreTarget::workflow("default", "wf", "run", "dbt_run");
 
-    let metrics = store_external_payloads(&mut message, &converter, Some(target))
-        .await
-        .unwrap()
-        .expect("one payload offloaded");
+    let context = SerializationContextData::Workflow(WorkflowSerializationContext::new());
+
+    let metrics =
+        store_external_payloads(&mut message, &converter, &context, "default", Some(target))
+            .await
+            .unwrap()
+            .expect("one payload offloaded");
 
     assert_eq!(message.payloads[0], small);
     assert_eq!(
@@ -286,7 +290,7 @@ async fn the_sdk_offloads_only_payloads_above_the_threshold() {
     assert!(message.payloads[1].data.len() < large.data.len());
     assert_eq!(metrics.into_proto().driver_names, vec![DRIVER_NAME.to_owned()]);
 
-    retrieve_external_payloads(&mut message, &converter)
+    retrieve_external_payloads(&mut message, &converter, &context)
         .await
         .unwrap();
     assert_eq!(message.payloads, vec![small, large]);

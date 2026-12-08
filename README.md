@@ -31,7 +31,7 @@ It embeds [dbt v2](https://github.com/dbt-labs/dbt), the Rust rewrite of dbt, as
 ![The jaffle_shop dbt project running as a Temporal workflow: the Temporal UI timeline shows every seed, model and test as its own execute_node activity, each starting as soon as its dependencies finish](docs/temporal-ui.png)
 
 > [!NOTE]
-> **Project status: proof of concept, not production-ready.** dbt-temporal builds on two stable, generally available releases: [dbt v2](https://github.com/dbt-labs/dbt) (pinned to `v2.0.11`) and the [Temporal Rust SDK](https://github.com/temporalio/sdk-rust) (`1.2.0`). dbt v2's crates are an internal API rather than a published library, though, and several [workarounds](docs/workarounds.md) are needed to run them in a long-lived worker. The project is largely developed with [Claude Code](https://claude.ai/claude-code) and comes with no guarantees of code quality.
+> **Project status: proof of concept, not production-ready.** dbt-temporal builds on two stable, generally available releases: [dbt v2](https://github.com/dbt-labs/dbt) (pinned to `v2.0.15`) and the [Temporal Rust SDK](https://github.com/temporalio/sdk-rust) (`1.4.0`). dbt v2's crates are an internal API rather than a published library, though, and several [workarounds](docs/workarounds.md) are needed to run them in a long-lived worker. The project is largely developed with [Claude Code](https://claude.ai/claude-code) and comes with no guarantees of code quality.
 
 ## Why run dbt on Temporal
 

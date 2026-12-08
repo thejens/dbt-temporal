@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 /// pinned crates exports its version as a constant (each stamps its own
 /// `CARGO_PKG_VERSION` where it needs one), so it is written here and moves
 /// with the pin; `dbt_version_matches_the_pinned_crates` fails if it drifts.
-pub(in crate::activities) const DBT_VERSION: &str = "2.0.11";
+pub(in crate::activities) const DBT_VERSION: &str = "2.0.15";
 
 /// The `env` block every artifact carries: the orchestrator's own version,
 /// kept where it does not pretend to be dbt's.

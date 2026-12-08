@@ -186,6 +186,89 @@ pub fn extract_adapter_response(result_store: &ResultStore) -> BTreeMap<String, 
 mod tests {
     use super::*;
 
+    /// A one-row test result with the given column names and cells.
+    fn test_row(cells: &[(&str, Option<&str>)]) -> arrow_array::RecordBatch {
+        use std::sync::Arc;
+
+        use arrow_schema::{DataType, Field, Schema};
+
+        let fields: Vec<Field> = cells
+            .iter()
+            .map(|(name, _)| Field::new(*name, DataType::Utf8, true))
+            .collect();
+        let columns: Vec<arrow_array::ArrayRef> = cells
+            .iter()
+            .map(|(_, cell)| {
+                Arc::new(arrow_array::StringArray::from(vec![*cell])) as arrow_array::ArrayRef
+            })
+            .collect();
+        arrow_array::RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap()
+    }
+
+    /// Snowflake returns upper-case names, and nothing promises the order.
+    #[test]
+    fn test_result_columns_are_found_by_name_whatever_their_case() {
+        let batch = test_row(&[
+            ("SHOULD_ERROR", None),
+            ("FAILURES", None),
+            ("Should_Warn", None),
+        ]);
+        assert_eq!(test_result_columns(&batch).unwrap(), (1, 2, 0));
+    }
+
+    #[test]
+    fn unnamed_test_result_columns_are_read_in_order() {
+        let batch = test_row(&[("a", None), ("b", None), ("c", None)]);
+        assert_eq!(test_result_columns(&batch).unwrap(), (0, 1, 2));
+    }
+
+    #[test]
+    fn a_test_result_of_another_shape_names_its_columns() {
+        let error = test_result_columns(&test_row(&[("n", None)])).unwrap_err();
+        assert!(error.to_string().contains("1 columns: [\"n\"]"), "{error}");
+    }
+
+    /// `fail_calc: sum(amount)` returns a decimal, and null over no rows.
+    #[test]
+    fn failure_counts_are_read_from_whatever_the_warehouse_returns() {
+        for (cell, expected) in [
+            (Some("3"), 3),
+            (Some("2.9"), 2),
+            (Some("-2.9"), -2),
+            (None, 0),
+            (Some(""), 0),
+        ] {
+            let batch = test_row(&[("failures", cell)]);
+            assert_eq!(cell_as_i64(&batch, 0, 0).unwrap(), expected, "{cell:?}");
+        }
+        let error = cell_as_i64(&test_row(&[("failures", Some("many"))]), 0, 0).unwrap_err();
+        assert!(error.to_string().contains("many"), "{error}");
+    }
+
+    #[test]
+    fn test_flags_are_read_from_text_and_numbers() {
+        for (cell, expected) in [
+            (Some("true"), true),
+            (Some("TRUE "), true),
+            (Some("1"), true),
+            (Some("False"), false),
+            (Some("0"), false),
+            (None, false),
+        ] {
+            let batch = test_row(&[("should_error", cell)]);
+            assert_eq!(cell_as_bool(&batch, 0, 0).unwrap(), expected, "{cell:?}");
+        }
+        // Guessing here would turn a broken test into a passing one.
+        let error = cell_as_bool(&test_row(&[("should_error", Some("maybe"))]), 0, 0).unwrap_err();
+        assert!(error.to_string().contains("maybe"), "{error}");
+    }
+
+    /// A test node with no stored result never ran, which is not a pass.
+    #[test]
+    fn a_test_without_a_result_is_an_error() {
+        assert!(extract_test_outcome(&ResultStore::default()).is_err());
+    }
+
     #[test]
     fn extract_adapter_response_empty_store() {
         let store = ResultStore::default();

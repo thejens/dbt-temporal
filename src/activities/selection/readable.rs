@@ -54,3 +54,76 @@ fn source(row: &mut Map<String, Value>) {
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn rewrite(rewrite: fn(&[u8]) -> anyhow::Result<Vec<u8>>, artifact: &Value) -> Value {
+        let bytes = rewrite(&serde_json::to_vec(artifact).unwrap()).unwrap();
+        serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[test]
+    fn run_results_name_the_command_both_ways() {
+        for (args, expected) in [
+            (json!({"which": "build"}), "build"),
+            (json!({"command": "test"}), "test"),
+            (json!({}), "run"),
+        ] {
+            let out = rewrite(run_results, &json!({"args": args}));
+            assert_eq!(out["args"], json!({"command": expected, "which": expected}));
+        }
+        let dbt_v2 = json!({"args": {"command": "run", "which": "build"}});
+        assert_eq!(rewrite(run_results, &dbt_v2), dbt_v2);
+    }
+
+    #[test]
+    fn source_statuses_are_spelled_as_dbt_v2_reads_them() {
+        for (status, expected) in [
+            ("pass", "Pass"),
+            ("warn", "Warn"),
+            ("error", "Error"),
+            ("Pass", "Pass"),
+        ] {
+            let row = json!({"status": status, "max_loaded_at": "2026-01-01T00:00:00Z"});
+            let out = rewrite(sources, &json!({"results": [row]}));
+            assert_eq!(out["results"][0]["status"], expected);
+            assert_eq!(out["results"][0]["thread_id"], "main");
+        }
+    }
+
+    #[test]
+    fn source_adapter_responses_become_text() {
+        let row = json!({
+            "max_loaded_at": "2026-01-01T00:00:00Z",
+            "thread_id": "Thread-2",
+            "adapter_response": {"code": "SELECT", "rows_affected": 1},
+        });
+        let out = rewrite(sources, &json!({"results": [row]}));
+        let row = &out["results"][0];
+        assert_eq!(row["adapter_response"], json!({"code": "SELECT", "rows_affected": "1"}));
+        assert_eq!(row["thread_id"], "Thread-2");
+    }
+
+    #[test]
+    fn a_source_that_could_not_be_measured_is_left_out() {
+        let row = json!({"unique_id": "source.p.raw.a", "status": "runtime error"});
+        assert_eq!(rewrite(sources, &json!({"results": [row]})), json!({"results": []}));
+    }
+
+    #[test]
+    fn a_file_that_is_not_json_is_an_error() {
+        for rewrite in [run_results, sources] {
+            assert!(
+                rewrite(b"<html>")
+                    .unwrap_err()
+                    .to_string()
+                    .contains("not valid JSON")
+            );
+        }
+    }
+}

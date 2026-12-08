@@ -357,10 +357,46 @@ WORKER_MAX_ACTIVITIES_PER_SECOND=10 WORKER_GRACEFUL_SHUTDOWN_SECS=30 cargo run
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `NEXUS_ENABLED` | off | **Reserved.** Intended to serve `dbt_run` as a [Nexus](https://docs.temporal.io/nexus) operation so callers in other namespaces can start it via a Nexus endpoint. |
+| `NEXUS_ENABLED` | off | Serve `dbt_run` as a [Nexus](https://docs.temporal.io/nexus) operation, so workflows in other namespaces can run dbt through a Nexus endpoint. |
 
-> [!NOTE]
-> The Temporal **Rust** SDK does not yet support serving Nexus operation handlers (only the caller side exists), so setting `NEXUS_ENABLED=1` currently just logs a warning at startup — the flag is reserved so enabling Nexus later needs no config change. Until the SDK ships handler support, expose `dbt_run` cross-namespace by pointing a Nexus endpoint at the worker's task queue and backing it with a thin handler written in an SDK that supports Nexus (Go/Java/TS/Python), which starts `dbt_run` on the `dbt-tasks` queue.
+The worker serves one operation on its own task queue:
+
+| Service | Operation | Input | Output |
+|---------|-----------|-------|--------|
+| `DbtService` | `run` | the [`dbt_run` input](workflow-input.md) | the `dbt_run` output |
+
+Point an endpoint at the worker's namespace and task queue:
+
+```bash
+temporal operator nexus endpoint create \
+  --name dbt \
+  --target-namespace analytics \
+  --target-task-queue dbt-tasks
+```
+
+Any SDK that supports Nexus can call it. From Python:
+
+```python
+@nexusrpc.service(name="DbtService")
+class DbtService:
+    run: nexusrpc.Operation[dict, dict]
+
+dbt = workflow.create_nexus_client(service=DbtService, endpoint="dbt")
+result = await dbt.execute_operation(
+    DbtService.run, {"command": "build", "select": "tag:nightly"}
+)
+```
+
+Each call starts a workflow named `dbt-run-nexus-<request id>`. The operation
+completes when the run does, following it if it continues as new, and cancelling
+the operation cancels the run. Retries of one request never start a second run.
+An unknown `command` fails the call at once, without starting a workflow.
+
+Set the caller's schedule-to-close timeout to longer than the run takes. Anyone
+allowed to call the endpoint can start runs with any `env` and `target`, unless
+the worker [restricts overrides](env-overrides.md).
+
+Nexus support is experimental in the Temporal Rust SDK.
 
 ## Observability
 

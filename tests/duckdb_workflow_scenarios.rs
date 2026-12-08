@@ -10,6 +10,8 @@
 //! `waffle_hut` suite; set `DBT_TEMPORAL_TEST_TEMPORAL_BIN` to use an installed
 //! `temporal` CLI instead.
 
+mod nexus;
+
 use std::collections::BTreeMap;
 use std::future::Future;
 
@@ -149,7 +151,7 @@ fn config(project: &Project, temporal_addr: &str, concurrency: u32) -> DbtTempor
         poller_autoscaling: None,
         temporal_metrics: TemporalMetricsConfig::None,
         priority_scheduling: false,
-        nexus_enabled: false,
+        nexus_enabled: true,
         external_payload_storage: None,
     }
 }
@@ -270,6 +272,20 @@ async fn start_with(
         .context("starting workflow")
 }
 
+/// Models that make a run continue as new: a wide layer to fill the history,
+/// and a chain so that nodes are still waiting when it has. Each selects `sql`.
+fn models_outgrowing_one_history(sql: &str) -> Vec<(String, String)> {
+    let wide = (0..90).map(|i| (format!("w{i:03}"), sql.to_string()));
+    let chain = (0..30).map(|i| {
+        let upstream = match i {
+            0 => String::new(),
+            _ => format!("-- depends_on: {{{{ ref('c{:03}') }}}}\n", i - 1),
+        };
+        (format!("c{i:03}"), format!("{upstream}{sql}"))
+    });
+    wide.chain(chain).collect()
+}
+
 struct Finished {
     output: DbtRunOutput,
     /// `(event id, what happened)` for each activity scheduled or completed in
@@ -370,16 +386,8 @@ fn a_slow_node_does_not_hold_back_unrelated_dependents() -> Result<()> {
 /// still ahead.
 #[test]
 fn a_run_continues_as_new_mid_dag_and_finishes_every_node() -> Result<()> {
-    let wide = 90;
-    let chain = 30;
-    let mut models: Vec<(String, String)> = (0..wide)
-        .map(|i| (format!("w{i:03}"), format!("select {i} as id")))
-        .collect();
-    models.push(("c000".to_string(), "select 0 as id".to_string()));
-    for i in 1..chain {
-        models.push((format!("c{i:03}"), format!("select id from {{{{ ref('c{:03}') }}}}", i - 1)));
-    }
-    let expected = wide + chain;
+    let models = models_outgrowing_one_history("select 1 as id");
+    let expected = models.len();
     let project = write_project(&models)?;
 
     let finished = run_workflow(&project, 8)?;

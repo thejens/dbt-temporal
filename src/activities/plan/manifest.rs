@@ -110,7 +110,7 @@ mod tests {
         let mut manifest = DbtManifest::default();
         manifest.metadata.project_name = "shop".to_string();
         manifest.metadata.adapter_type = "duckdb".to_string();
-        manifest.metadata.__base__.dbt_version = "2.0.11".to_string();
+        manifest.metadata.__base__.dbt_version = "2.0.15".to_string();
         manifest.child_map.insert(
             "model.shop.a".to_string(),
             vec!["model.shop.b".to_string(), "test.shop.t".to_string()],

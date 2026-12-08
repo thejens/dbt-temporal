@@ -22,7 +22,10 @@ const MAX_CONCURRENT_PROBES: usize = 64;
 /// Touch the health file once (create or update mtime).
 pub async fn touch(path: &Path) -> std::io::Result<()> {
     if path.exists() {
-        filetime::set_file_mtime(path, filetime::FileTime::now())?;
+        let file = fs::OpenOptions::new().write(true).open(path).await?;
+        file.into_std()
+            .await
+            .set_modified(std::time::SystemTime::now())?;
     } else {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).await?;
@@ -223,10 +226,12 @@ mod tests {
         let path = std::env::temp_dir().join(format!("dbtt-stale-{}.tmp", uuid::Uuid::new_v4()));
         touch(&path).await?;
         // Backdate mtime well past the staleness threshold.
-        let stale = filetime::FileTime::from_system_time(
-            std::time::SystemTime::now() - Duration::from_secs(STALE_THRESHOLD.as_secs() + 30),
-        );
-        filetime::set_file_mtime(&path, stale)?;
+        let stale =
+            std::time::SystemTime::now() - Duration::from_secs(STALE_THRESHOLD.as_secs() + 30);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(stale)?;
         assert!(!is_healthy(&path).await);
         std::fs::remove_file(&path).ok();
         Ok(())

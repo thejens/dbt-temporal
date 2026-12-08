@@ -31,7 +31,7 @@ project.
 | `command` | the subcommand | `build` | One of the [commands](#commands) below. |
 | `select` | `--select` | everything | Node selection, in dbt's selector syntax. |
 | `exclude` | `--exclude` | nothing | Nodes to drop from the selection. |
-| `selector` | `--selector` | none | A selector from the project's `selectors.yml`. Cannot be combined with `select`. |
+| `selector` | `--selector` | none | A selector from the project's `selectors.yml`. Cannot be combined with `select`. A worker older than 0.10 ignores it and runs everything. |
 | `indirect_selection` | `--indirect-selection` | `eager` | How far to pull in tests attached to selected nodes: `eager`, `cautious`, `buildable` or `empty`. |
 | `resource_types` | `--resource-type` | no restriction | Narrow the plan to these resource types (`model`, `seed`, `snapshot`, `test`, `unit_test`, …). |
 | `exclude_resource_types` | `--exclude-resource-type` | none | Drop these resource types. Applied after `resource_types`, so an excluded type loses. |
@@ -131,6 +131,32 @@ To re-run only what failed, pass the failed run's `run_results.json` as
   "retry_from": "<previous run_results.json>"
 }
 ```
+
+To build on from what failed, rather than repeat the run, select on its results.
+This rebuilds every node that errored and everything downstream of it:
+
+```json
+{
+  "command": "build",
+  "select": "result:error+",
+  "state_run_results_ref": "<previous run_results.json>"
+}
+```
+
+To build only what has new data, run `source-freshness` and compare its
+`sources.json` with the one from the previous time:
+
+```json
+{
+  "command": "build",
+  "select": "source_status:fresher+",
+  "state_sources_ref": "<previous sources.json>",
+  "sources_ref": "<sources.json from the run just made>"
+}
+```
+
+A run whose selection needs a reference it was not given fails in planning and
+names the missing field.
 
 A microbatch window that is half-specified or inverted is rejected by the
 planner rather than silently running unwindowed.

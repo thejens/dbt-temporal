@@ -312,6 +312,26 @@ mod tests {
         assert_eq!(rows.len(), 1);
     }
 
+    /// Each way a fixture can be unusable names the unit test to fix.
+    #[test]
+    fn an_unusable_fixture_names_the_unit_test() {
+        let dir = tempfile::tempdir().unwrap();
+        let inline = |text: &str| Some(Rows::String(text.to_string()));
+        for (rows, format, fixture, expected) in [
+            (inline("id\n1\n"), Formats::Dict, None, "must provide rows as a list"),
+            (None, Formats::Sql, None, "needs inline rows or a fixture file"),
+            (None, Formats::Csv, Some("absent"), "\"absent\" not found"),
+            (inline("id,name\n1\n"), Formats::Csv, None, "parsing csv fixture"),
+        ] {
+            let error =
+                resolve_fixture(rows.as_ref(), &format, fixture, dir.path(), "unit_test.p.m.t")
+                    .unwrap_err()
+                    .to_string();
+            assert!(error.contains(expected), "expected {expected:?} in {error}");
+            assert!(error.contains("unit_test.p.m.t"), "{error}");
+        }
+    }
+
     #[test]
     fn inject_expected_config_rejects_non_mapping_config() {
         let dir = tempfile::tempdir().unwrap();

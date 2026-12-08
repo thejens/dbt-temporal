@@ -155,6 +155,7 @@ mod tests {
             vars: BTreeMap::new(),
             full_refresh: false,
             run_started_at: None,
+            thread_id: None,
         }
     }
 

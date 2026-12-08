@@ -66,11 +66,7 @@ fn run_result_output(
                 completed_at: t.completed_at.parse().ok(),
             })
             .collect(),
-        // dbt names the OS thread that ran the node. A node here ran in its own
-        // activity, on a worker that may not even be this one, so there is no
-        // thread to name — upstream uses "main" for rows it synthesizes outside
-        // the task graph, which is the same situation.
-        thread_id: "main".to_string(),
+        thread_id: result.thread_name().to_string(),
         execution_time: result.execution_time,
         adapter_response: result
             .adapter_response

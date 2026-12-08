@@ -52,6 +52,9 @@ pub struct RenderOverrides<'a> {
     /// activity input recorded before the start time travelled with it; the
     /// render then keeps the value the worker parsed the project with.
     pub run_started_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// The node's dbt thread, rendered as `{{ thread_id }}`. `None` outside a
+    /// node.
+    pub thread_id: Option<&'a str>,
 }
 
 /// A configured render environment, valid for one activity invocation.
@@ -102,7 +105,7 @@ pub fn prepare_render_env(
 
     override_env_var(&mut jinja_env, overrides.env);
     override_vars(&mut jinja_env, overrides.vars);
-    override_flags(&mut jinja_env, overrides.full_refresh);
+    override_flags(&mut jinja_env, overrides);
 
     // Use rebuilt engines only when this workflow can resolve to a
     // different profile than the worker's startup one — a rebuild re-renders
@@ -179,9 +182,10 @@ pub fn prepare_render_env(
     })
 }
 
-/// Point `invocation_id` and `run_started_at` at this activity's run.
+/// Point `invocation_id` and `run_started_at` at this activity's run, and
+/// `thread_id` at its node.
 ///
-/// dbt sets both once, when it parses the project. A worker parses once and
+/// dbt sets the first two once, when it parses the project. A worker parses once and
 /// then serves many runs, so left alone every model would render the time the
 /// worker started and one id for all runs. They are globals, like dbt's, so a
 /// macro called from a model or a hook sees them too. `run_started_at` is the
@@ -191,6 +195,12 @@ fn set_run_globals(jinja_env: &mut JinjaEnv, overrides: &RenderOverrides<'_>) {
     jinja_env
         .env
         .add_global("invocation_id", minijinja::Value::from(overrides.invocation_id));
+    set_invocation_args_id(jinja_env, overrides.invocation_id);
+    if let Some(thread_id) = overrides.thread_id {
+        jinja_env
+            .env
+            .add_global("thread_id", minijinja::Value::from(thread_id));
+    }
     if let Some(started_at) = overrides.run_started_at {
         jinja_env.env.add_global(
             "run_started_at",
@@ -200,6 +210,30 @@ fn set_run_globals(jinja_env: &mut JinjaEnv, overrides: &RenderOverrides<'_>) {
             )),
         );
     }
+}
+
+/// Replace the id inside `invocation_args_dict`, which packages log as a whole.
+fn set_invocation_args_id(jinja_env: &mut JinjaEnv, invocation_id: &str) {
+    let Some(args) = jinja_env.env.get_global("invocation_args_dict") else {
+        return;
+    };
+    let Ok(keys) = args.try_iter() else {
+        return;
+    };
+    let args: BTreeMap<String, minijinja::Value> = keys
+        .filter_map(|key| {
+            let name = key.as_str()?.to_string();
+            let value = if name.eq_ignore_ascii_case("invocation_id") {
+                minijinja::Value::from(invocation_id)
+            } else {
+                args.get_item(&key).ok()?
+            };
+            Some((name, value))
+        })
+        .collect();
+    jinja_env
+        .env
+        .add_global("invocation_args_dict", minijinja::Value::from(args));
 }
 
 /// Drop the engine's relation cache before rendering.
@@ -307,29 +341,33 @@ fn override_vars(jinja_env: &mut JinjaEnv, vars: &BTreeMap<String, serde_json::V
     });
 }
 
-/// Reflect `--full-refresh` in the `flags` Jinja global.
+/// Reflect the run in the `flags` Jinja global.
 ///
 /// `flags` is built from `InvocationArgs` when the worker parses the project,
-/// so it is frozen at startup defaults (`full_refresh: false`). dbt's
-/// incremental materialization branches on `should_full_refresh()`, which reads
-/// `flags.FULL_REFRESH` — without this patch a full-refresh run silently
-/// performs an incremental merge.
-fn override_flags(jinja_env: &mut JinjaEnv, full_refresh: bool) {
-    if !full_refresh {
-        return;
-    }
+/// so it is frozen at startup values: `full_refresh: false` and an invocation
+/// id that belongs to no run. dbt's incremental materialization branches on
+/// `should_full_refresh()`, which reads `flags.FULL_REFRESH`, so a full-refresh
+/// run would silently perform an incremental merge.
+fn override_flags(jinja_env: &mut JinjaEnv, run: &RenderOverrides<'_>) {
     let Some(inner) = jinja_env.env.get_global("flags") else {
         tracing::warn!("no `flags` Jinja global to override; full_refresh not applied");
         return;
     };
-    // dbt registers both spellings and macros use each — `should_full_refresh()`
+    let mut values = vec![("INVOCATION_ID", minijinja::Value::from(run.invocation_id))];
+    if run.full_refresh {
+        values.push(("FULL_REFRESH", minijinja::Value::from(true)));
+    }
+    // dbt registers both spellings and macros use each: `should_full_refresh()`
     // reads the lowercase one, user macros usually the uppercase one.
-    let overrides = [
-        ("FULL_REFRESH".to_string(), minijinja::Value::from(true)),
-        ("full_refresh".to_string(), minijinja::Value::from(true)),
-    ]
-    .into_iter()
-    .collect();
+    let overrides = values
+        .into_iter()
+        .flat_map(|(name, value)| {
+            [
+                (name.to_lowercase(), value.clone()),
+                (name.to_string(), value),
+            ]
+        })
+        .collect();
 
     jinja_env
         .env

@@ -103,6 +103,9 @@ pub struct CompactNodeInput {
     /// Resolved project name — the plan's, which `input.project` may leave unset.
     pub project: String,
     pub run: RunScope,
+    /// The dbt thread the node runs in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
 }
 
 impl CompactNodeInput {
@@ -112,6 +115,7 @@ impl CompactNodeInput {
             invocation_id: invocation_id.to_string(),
             project: project.to_string(),
             run: run.clone(),
+            thread_id: None,
         }
     }
 
@@ -133,6 +137,7 @@ impl CompactNodeInput {
             vars: run.vars,
             full_refresh: run.full_refresh,
             run_started_at: started_at,
+            thread_id: self.thread_id,
         }
     }
 }

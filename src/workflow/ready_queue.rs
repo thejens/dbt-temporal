@@ -38,6 +38,7 @@ use super::levels::{
 };
 use super::node_activity::{node_activity_options, node_execution_input};
 use super::scheduler::{Scheduler, SchedulerError, SkipReason, Step};
+use super::threads::{ThreadPool, thread_name};
 
 /// A quiet run is flushed to the memo about this many times in all, however
 /// many nodes it has, so memo writes grow with the run's size only up to a
@@ -105,6 +106,7 @@ impl MemoCadence {
 struct Tagged<F> {
     node: String,
     label: String,
+    thread: usize,
     future: Pin<Box<F>>,
 }
 
@@ -161,6 +163,7 @@ pub struct ReadyQueueRun<'a> {
     node_status: NodeStatusTree,
     node_counter: usize,
     can_continue: bool,
+    threads: ThreadPool,
 }
 
 impl<'a> ReadyQueueRun<'a> {
@@ -195,6 +198,7 @@ impl<'a> ReadyQueueRun<'a> {
             node_status: resume.node_status.clone(),
             node_counter: resume.node_counter,
             can_continue: resume.can_continue,
+            threads: ThreadPool::default(),
         })
     }
 
@@ -280,6 +284,7 @@ impl<'a> ReadyQueueRun<'a> {
             let (index, result) = next_completed(in_flight.as_mut_slice()).await;
             let done = in_flight.remove(index);
             completed_this_segment += 1;
+            self.threads.release(done.thread);
 
             let failed = match result {
                 Ok(result) => {
@@ -308,6 +313,10 @@ impl<'a> ReadyQueueRun<'a> {
                     true
                 }
             };
+            // Each arm above recorded this node's result last.
+            if let Some(result) = self.all_results.last_mut() {
+                result.thread_id = Some(thread_name(done.thread));
+            }
             if cadence.record(1, failed) {
                 upsert_memo_state(ctx, &self.node_status, &self.log_lines)?;
             }
@@ -329,10 +338,11 @@ impl<'a> ReadyQueueRun<'a> {
     {
         let label = format_activity_label(self.plan, &node);
         let activity_id = format_activity_id(self.plan, &node, unique_activity_ids);
+        let thread = self.threads.acquire();
         self.record_start(&node);
         let future = ctx.execute_activity(
             DbtActivities::execute_node,
-            node_execution_input(self.plan, &self.run_scope, &node),
+            node_execution_input(self.plan, &self.run_scope, &node, thread),
             node_activity_options(
                 self.plan,
                 self.timeouts,
@@ -345,6 +355,7 @@ impl<'a> ReadyQueueRun<'a> {
         Tagged {
             label: label.unwrap_or_else(|| node.clone()),
             node,
+            thread,
             future: Box::pin(future),
         }
     }

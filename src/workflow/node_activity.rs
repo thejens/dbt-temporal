@@ -12,6 +12,7 @@ use crate::types::{
 };
 
 use super::helpers::build_retry_policy;
+use super::threads::thread_name;
 
 /// The activity input for one node.
 ///
@@ -21,13 +22,12 @@ pub(super) fn node_execution_input(
     plan: &ExecutionPlan,
     run_scope: &RunScope,
     unique_id: &str,
+    thread: usize,
 ) -> NodeActivityInput {
-    NodeActivityInput::compact(CompactNodeInput::new(
-        unique_id,
-        &plan.invocation_id,
-        &plan.project,
-        run_scope,
-    ))
+    NodeActivityInput::compact(CompactNodeInput {
+        thread_id: Some(thread_name(thread)),
+        ..CompactNodeInput::new(unique_id, &plan.invocation_id, &plan.project, run_scope)
+    })
 }
 
 /// Temporal options for one node's activity: timeouts, heartbeat, retry policy,

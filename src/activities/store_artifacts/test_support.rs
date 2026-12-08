@@ -26,6 +26,7 @@ pub(super) fn sample_result(unique_id: &str, status: NodeStatus, time: f64) -> N
         freshness: None,
         compiled_code_ref: None,
         relation_name: None,
+        thread_id: None,
     }
 }
 

@@ -62,6 +62,27 @@ flowchart TD
 
 Parallel execution is natural: a node is started the moment its last dependency finishes, so every node that is ready runs as a concurrent activity and a slow model delays only the nodes that depend on it. At most 500 activities are pending at once. Workflow histories recorded before readiness scheduling replay on the level loop, which runs one topological level at a time.
 
+## Run identity
+
+dbt and Temporal both name runs, nodes and attempts. They map like this:
+
+| dbt | Temporal | Where dbt shows it |
+|-----|----------|--------------------|
+| `invocation_id` | The workflow's run ID. A run that continues as new keeps the first one. | Jinja (`invocation_id`, `flags`, `invocation_args_dict`), artifact metadata and paths, traces, BigQuery job labels |
+| `run_started_at` | The workflow's start time, also kept across continue-as-new. | Jinja |
+| `thread_id` | A slot among the run's outstanding activities, assigned by the workflow. | Jinja, `run_results.json`, `sources.json`, `results` in `on-run-end` |
+| Node `unique_id` | One `execute_node` activity. | Everywhere |
+
+Every activity of a run sees the same values, whichever worker it lands on. A
+retried node keeps its thread.
+
+To find the workflow behind an `invocation_id` seen in a warehouse or an
+artifact:
+
+```bash
+temporal workflow list --query "RunId = '<invocation_id>'"
+```
+
 ## Project checks
 
 A project check is a SQL file under `check-paths` (`checks/` by default) that

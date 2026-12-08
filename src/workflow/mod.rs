@@ -21,6 +21,7 @@ mod ready_queue;
 mod run_summary;
 pub mod scheduler;
 mod search_attributes;
+mod threads;
 
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{SyncWorkflowContext, WorkflowContext, WorkflowContextView, WorkflowResult};

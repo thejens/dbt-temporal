@@ -185,6 +185,7 @@ pub(super) fn node_result(
         freshness: None,
         compiled_code_ref: None,
         relation_name: executed_relation_name(&compiled.node_context),
+        thread_id: None,
     }
 }
 

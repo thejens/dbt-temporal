@@ -17,17 +17,14 @@ In the order they are planned.
 
 | # | dbt feature | What is missing | Notes for the implementation |
 |---|-------------|-----------------|------------------------------|
-| 1 | `selectors.yml` and `--selector` | The file is not read, and the `selector:` method is rejected. | The definitions produce `SelectExpression` trees with nested `Exclude` nodes, which the planner rejects today. A project's `default: true` selector also changes what a run with no `select` executes. |
-| 2 | `--empty` | No input field. | Renders `ref()` and `source()` with a zero-row limit, so a run validates SQL and builds empty relations. The cheapest way to test a deployment end to end. |
-| 3 | `run-operation` | No command. | Runs one macro with arguments. Projects use it for grants, clean-up and backfills, and schedule it next to their runs. Needs one activity and no DAG. |
-| 4 | `result:` and `source_status:` selector methods | Rejected. | `result:` reads a previous `run_results.json`, as `retry_from` already does. `source_status:` reads a previous `sources.json`, which `source-freshness` writes. Together they give `source_status:fresher+` builds. |
-| 5 | `--favor-state` | No input field. | With `defer`, prefer the deferred relation even when the node exists in the target. |
-| 6 | `--warn-error` and `--warn-error-options` | No input field. | Turns warnings into failures, so it changes run outcomes. |
-| 7 | `clone` | No command. | Zero-copy clones of the nodes in a state manifest. Adapter support varies. |
-| 8 | `--sample` | No input field. | Time-based sampling of `ref()` and `source()` for development runs. |
-| 9 | `state:modified.configs`, `.relation`, `.persisted_descriptions`, `.macros`, `.contract` | Rejected. | The state comparison reads node bodies and file checksums only. `state:modified` on its own therefore misses a config-only or macro-only change, and warns that it does. |
-| 10 | Analyses in `compile` | `compile` plans models, data tests, snapshots and functions only; analyses are never compiled. | dbt compiles every `analyses/` file so its SQL can be inspected. An analysis is not part of the run's DAG here, and the planner does not select that resource type. |
-| 11 | Full `list` output | `list` returns the selected nodes as ids with a success status. It leaves out sources, exposures, metrics and analyses. | dbt lists every resource type. The workflow answers from the plan, which holds only the node types the other commands execute. |
+| 1 | `--empty` | No input field. | Renders `ref()` and `source()` with a zero-row limit, so a run validates SQL and builds empty relations. The cheapest way to test a deployment end to end. |
+| 2 | `run-operation` | No command. | Runs one macro with arguments. Projects use it for grants, clean-up and backfills, and schedule it next to their runs. Needs one activity and no DAG. |
+| 3 | `--favor-state` | No input field. | With `defer`, prefer the deferred relation even when the node exists in the target. |
+| 4 | `--warn-error` and `--warn-error-options` | No input field. | Turns warnings into failures, so it changes run outcomes. |
+| 5 | `clone` | No command. | Zero-copy clones of the nodes in a state manifest. Adapter support varies. |
+| 6 | `--sample` | No input field. | Time-based sampling of `ref()` and `source()` for development runs. |
+| 7 | Analyses in `compile` | `compile` plans models, data tests, snapshots and functions only; analyses are never compiled. | dbt compiles every `analyses/` file so its SQL can be inspected. An analysis is not part of the run's DAG here, and the planner does not select that resource type. |
+| 8 | Full `list` output | `list` returns the selected nodes as ids with a success status. It leaves out sources, exposures, metrics and analyses. | dbt lists every resource type. The workflow answers from the plan, which holds only the node types the other commands execute. |
 
 Not planned:
 
@@ -35,7 +32,6 @@ Not planned:
   (`WORKER_MAX_CONCURRENT_ACTIVITIES` and the per-run in-flight cap), not of one run.
 - **`docs generate` as a command.** A run writes `catalog.json` when catalog
   writing is enabled; there is no separate command.
-- **`column:` selector method.** dbt-internal column lineage.
 
 ## Supported, with a difference
 

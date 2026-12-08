@@ -31,6 +31,7 @@ project.
 | `command` | the subcommand | `build` | One of the [commands](#commands) below. |
 | `select` | `--select` | everything | Node selection, in dbt's selector syntax. |
 | `exclude` | `--exclude` | nothing | Nodes to drop from the selection. |
+| `selector` | `--selector` | none | A selector from the project's `selectors.yml`. Cannot be combined with `select`. |
 | `indirect_selection` | `--indirect-selection` | `eager` | How far to pull in tests attached to selected nodes: `eager`, `cautious`, `buildable` or `empty`. |
 | `resource_types` | `--resource-type` | no restriction | Narrow the plan to these resource types (`model`, `seed`, `snapshot`, `test`, `unit_test`, …). |
 | `exclude_resource_types` | `--exclude-resource-type` | none | Drop these resource types. Applied after `resource_types`, so an excluded type loses. |
@@ -41,7 +42,10 @@ project.
 | `env` | process environment | `{}` | Per-run `env_var()` values, including ones `profiles.yml` reads. See [per-workflow env overrides](env-overrides.md). |
 | `hooks` | none | from `dbt_temporal.yml` | Lifecycle hooks for this run; replaces the project's defaults. See [hooks](hooks.md). |
 | `defer_manifest_ref` | `--defer --state` | none | A previous `manifest.json`; refs to nodes this run does not build resolve to the relations it records. |
-| `state_manifest_ref` | `--state` | none | A previous `manifest.json` for the `state:` selector methods (`modified`, `new`, `old`, `unmodified`). |
+| `state_manifest_ref` | `--state` | none | A previous `manifest.json` for the `state:` selector methods (`modified` and its sub-methods, `new`, `old`, `unmodified`). |
+| `state_run_results_ref` | `--state` | none | A previous `run_results.json` for the `result:` selector method. |
+| `state_sources_ref` | `--state` | none | The older `sources.json` for `source_status:fresher`. |
+| `sources_ref` | none | none | The newer `sources.json` for `source_status:fresher`, usually from a `source-freshness` run made just before. |
 | `retry_from` | `dbt retry` | none | A previous run's `run_results.json`; the plan keeps only the nodes that errored, failed, were skipped or never finished in it, as `dbt retry` does. Nodes that warned are not re-run. |
 | `event_time_start`, `event_time_end` | `--event-time-start`, `--event-time-end` | none | Microbatch window, RFC 3339. Both or neither, and the start must precede the end. |
 

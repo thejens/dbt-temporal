@@ -45,7 +45,11 @@ pub(super) fn nothing_selected_warnings(
             "retry_from: no selected node errored, failed or was skipped in the previous run"
                 .to_string(),
         );
-    } else if let Some(select) = input.select.as_deref().filter(|s| !s.trim().is_empty()) {
+    } else if let Some(select) = [&input.select, &input.selector]
+        .into_iter()
+        .flatten()
+        .find(|s| !s.trim().is_empty())
+    {
         warnings
             .push(format!("The selection criterion '{select}' does not match any enabled nodes"));
     }

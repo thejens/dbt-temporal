@@ -47,6 +47,8 @@ pub(super) fn build_freshness_json(
                 "criteria": f.criteria,
                 "adapter_response": r.adapter_response,
                 "timing": r.timing,
+                // No dbt threads here, but dbt does not read a row without it.
+                "thread_id": "main",
                 "execution_time": r.execution_time,
             });
             // `resource_type` is what separates the two artifacts —

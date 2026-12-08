@@ -7,10 +7,9 @@
 //! thread, heartbeats and workflow tasks included, so the caller runs each
 //! function here on the dbt pool (see `crate::dbt_pool`) rather than inline.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use anyhow::Context as _;
-use tracing::{info, warn};
+use tracing::warn;
 
 use crate::types::{DbtCommand, DbtRunInput, NodeInfo};
 use crate::worker_state::WorkerState;
@@ -19,8 +18,7 @@ use super::super::dag::{
     build_dependency_map, independent_nodes, inject_test_gates, inject_unit_test_gates,
     topological_levels,
 };
-use super::super::indirect::{IndirectSelection, expand_indirect_selection};
-use super::super::selectors::{StateSelector, apply_selectors};
+use super::super::selection::{PreviousArtifacts, RunSelection};
 use super::empty::narrow_to_retry;
 use super::nodes::build_node_info;
 use super::priorities::compute_priorities;
@@ -36,63 +34,22 @@ pub(super) struct PlannedGraph {
     pub selected: usize,
 }
 
-/// Apply `--select`/`--exclude` to the command's nodes, pulling in the tests
-/// hanging off what `--select` matched in between. Without that expansion
-/// `--select my_model` runs the model and silently skips every test on it;
-/// running it before `--exclude` is what keeps an explicitly excluded test
-/// excluded.
+/// Narrow the command's nodes to the ones the run's selection includes.
 ///
-/// `apply_selectors` returns early when neither filter is set, so the expansion
-/// never runs for an unfiltered `build` — which already contains every test.
+/// `previous` holds the artifacts the selection compares against, fetched by
+/// the caller so that a missing reference fails with a clear error.
 ///
-/// `state_manifest` is the previous manifest for `state:` selectors, fetched by
-/// the caller so that a missing `state_manifest_ref` fails with a clear error
-/// instead of silently matching nothing.
+/// An empty result is a valid selection that matched nothing, which the plan
+/// reports as a warning; a selector that cannot be evaluated fails here.
 pub(super) fn filter_selection(
     state: &WorkerState,
     input: &DbtRunInput,
-    indirect_mode: IndirectSelection,
     selected_ids: Vec<String>,
-    state_manifest: Option<&[u8]>,
+    previous: &PreviousArtifacts,
 ) -> Result<Vec<String>, anyhow::Error> {
-    let nodes = &state.resolver_state.nodes;
-    // The command's own node-type filter bounds what indirect selection may
-    // add later: `run` never executes tests, so it must never gain any.
-    let command_eligible: BTreeSet<String> = selected_ids.iter().cloned().collect();
-
-    let state_selector = state_manifest
-        .map(|bytes| {
-            let manifest: serde_json::Value =
-                serde_json::from_slice(bytes).context("parsing state manifest JSON")?;
-            Ok::<_, anyhow::Error>(StateSelector::from_previous_manifest(nodes, &manifest))
-        })
-        .transpose()?;
-
-    let selected_ids = apply_selectors(
-        selected_ids,
-        nodes,
-        input.select.as_deref(),
-        input.exclude.as_deref(),
-        state_selector.as_ref(),
-        &|ids, maps| {
-            let before = ids.len();
-            let expanded =
-                expand_indirect_selection(ids, nodes, maps, &command_eligible, indirect_mode);
-            if expanded.len() > before {
-                info!(
-                    added = expanded.len() - before,
-                    mode = ?indirect_mode,
-                    "indirect selection added tests for the selected nodes"
-                );
-            }
-            expanded
-        },
-    )?;
-
-    // An empty result is a valid selection that matched nothing, which the
-    // plan reports as a warning; a selector that cannot be evaluated has
-    // already failed above.
-    Ok(selected_ids)
+    let previous = previous.load(&state.resolver_state)?;
+    RunSelection::resolve(&state.resolver_state, input)?
+        .apply(selected_ids, previous.as_ref().map(|loaded| &loaded.artifacts))
 }
 
 /// Order the selected nodes into levels and describe each of them.

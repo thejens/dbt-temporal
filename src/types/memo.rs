@@ -163,6 +163,10 @@ mod tests {
             event_time_end: None,
             retry_from: None,
             state_manifest_ref: None,
+            selector: None,
+            state_run_results_ref: None,
+            state_sources_ref: None,
+            sources_ref: None,
         };
         let memo = CommandMemo::from(&input);
         assert_eq!(memo.command, "build");

@@ -10,9 +10,9 @@
 mod common;
 
 use common::duckdb::Harness;
-use dbt_temporal::activities::indirect::{IndirectSelection, expand_indirect_selection};
+use dbt_common::node_selector::IndirectSelection;
 use dbt_temporal::activities::plan::select_command_node_ids;
-use dbt_temporal::activities::selectors::{LazyDependencyMaps, apply_selectors};
+use dbt_temporal::activities::selection::RunSelection;
 use dbt_temporal::types::DbtRunInput;
 
 /// A model with a test, plus a second model the shared test also depends on.
@@ -57,15 +57,18 @@ fn selected_for_command(
     exclude: Option<&str>,
     mode: IndirectSelection,
 ) -> Vec<String> {
-    let input: DbtRunInput =
-        serde_json::from_value(serde_json::json!({ "command": command })).unwrap();
+    let input: DbtRunInput = serde_json::from_value(serde_json::json!({
+        "command": command,
+        "select": select,
+        "exclude": exclude,
+        "indirect_selection": mode.to_string(),
+    }))
+    .unwrap();
     let all = select_command_node_ids(harness.state(), &input).unwrap();
-    let eligible: std::collections::BTreeSet<String> = all.iter().cloned().collect();
-    let nodes = &harness.state().resolver_state.nodes;
-    apply_selectors(all, nodes, Some(select), exclude, None, &|ids, maps| {
-        expand_indirect_selection(ids, nodes, maps, &eligible, mode)
-    })
-    .unwrap()
+    RunSelection::resolve(&harness.state().resolver_state, &input)
+        .unwrap()
+        .apply(all, None)
+        .unwrap()
 }
 
 /// Naming a test in `--exclude` has to mean it does not run. Expanding
@@ -206,33 +209,30 @@ async fn buildable_requires_parents_to_be_selected_or_upstream() {
         "`a` is not upstream of `both`, so buildable must not take the test: {buildable:?}"
     );
 
-    // Selecting both parents satisfies every mode.
-    let all_selected = selected_with(&harness, "a both", IndirectSelection::Buildable);
+    // One term that matches both parents satisfies the mode.
+    let one_term = selected_with(&harness, "path:models", IndirectSelection::Buildable);
     assert!(
-        has_test_on(&all_selected, "relationships"),
-        "with both parents selected the test is buildable: {all_selected:?}"
+        has_test_on(&one_term, "relationships"),
+        "with both parents selected the test is buildable: {one_term:?}"
+    );
+
+    // dbt v2 applies the mode to each term on its own, where neither has both.
+    let two_terms = selected_with(&harness, "a both", IndirectSelection::Buildable);
+    assert!(
+        !has_test_on(&two_terms, "relationships"),
+        "terms are not combined before the mode applies: {two_terms:?}"
     );
 }
 
-/// An unfiltered `build` already contains every test, so expanding is a no-op
-/// rather than a source of duplicates.
+/// `test` executes no models, but naming one is the usual way to say which
+/// tests to run.
 #[tokio::test]
-async fn expanding_a_full_selection_adds_nothing() {
+async fn the_test_command_runs_the_tests_of_a_selected_model() {
     let harness = project().await;
-    let input: DbtRunInput =
-        serde_json::from_value(serde_json::json!({ "command": "build" })).unwrap();
-    let all = select_command_node_ids(harness.state(), &input).unwrap();
+    let ids = selected_for_command(&harness, "test", "a", None, IndirectSelection::Cautious);
 
-    let eligible: std::collections::BTreeSet<String> = all.iter().cloned().collect();
-    let nodes = &harness.state().resolver_state.nodes;
-    let expanded = expand_indirect_selection(
-        all.clone(),
-        nodes,
-        &LazyDependencyMaps::new(nodes),
-        &eligible,
-        IndirectSelection::Eager,
-    );
-    assert_eq!(expanded.len(), all.len(), "no duplicates: {expanded:?}");
+    assert_eq!(ids.len(), 1, "{ids:?}");
+    assert!(has_test_on(&ids, "not_null_a_id"), "{ids:?}");
 }
 
 /// Indirect selection must respect the command's node-type filter.

@@ -11,28 +11,12 @@ use crate::types::{DbtRunInput, ExecutionPlan};
 use crate::worker_state::WorkerState;
 
 use super::super::DbtActivities;
-use super::super::indirect::IndirectSelection;
-use super::super::selectors::selectors_use_state;
+use super::super::node_telemetry::invocation_span;
+use super::super::selection::{PreviousArtifacts, RunSelection, StateNeeds};
 use super::empty::{hooks_skipped, nothing_selected_warnings};
 use super::graph::{PlannedGraph, filter_selection, plan_graph};
 use super::search_attributes::build_search_attributes;
 use super::select::select_command_node_ids;
-
-/// Parse the workflow's `indirect_selection`, defaulting to dbt's `eager`.
-///
-/// A typo is rejected rather than silently falling back — picking the wrong
-/// mode changes which tests run, which is exactly the kind of difference that
-/// goes unnoticed in a green run.
-fn parse_indirect_selection(raw: Option<&str>) -> Result<IndirectSelection, anyhow::Error> {
-    raw.map_or_else(
-        || Ok(IndirectSelection::default()),
-        |value| {
-            value
-                .parse::<IndirectSelection>()
-                .map_err(|e| anyhow::anyhow!(e))
-        },
-    )
-}
 
 /// Tag an artifact-store read/write as retryable.
 ///
@@ -151,27 +135,39 @@ async fn fetch_previous_artifact(
         .map_err(|e| artifact_io_error(e.context(format!("loading {what} from {reference}"))))
 }
 
-/// Fetch the previous manifest `state:` selectors compare against, when the
-/// run's selectors use one.
+/// Fetch the previous artifacts the run's selectors compare against.
 ///
-/// Loaded up front so a missing `state_manifest_ref` fails with a clear error
-/// instead of silently matching nothing.
-async fn fetch_state_manifest(
+/// Loaded up front so a missing reference fails with a clear error instead of
+/// silently matching nothing.
+async fn fetch_previous_artifacts(
     activities: &DbtActivities,
     input: &DbtRunInput,
-) -> Result<Option<Bytes>, anyhow::Error> {
-    if !selectors_use_state(input.select.as_deref(), input.exclude.as_deref())? {
-        return Ok(None);
+    needs: StateNeeds,
+) -> Result<PreviousArtifacts, anyhow::Error> {
+    let fetch = |method: &'static str, field: &'static str, reference: Option<&str>| {
+        let reference = reference.map(ToString::to_string).ok_or_else(|| {
+            anyhow::anyhow!("the selection uses {method}, which needs {field} to be set")
+        });
+        async move { fetch_previous_artifact(activities, &reference?, field, field).await }
+    };
+
+    let mut previous = PreviousArtifacts::default();
+    if needs.manifest {
+        let reference = input.state_manifest_ref.as_deref();
+        previous.manifest = Some(fetch("state:", "state_manifest_ref", reference).await?);
     }
-    let manifest_ref = input.state_manifest_ref.as_deref().ok_or_else(|| {
-        anyhow::anyhow!(
-            "select/exclude use state: methods — set state_manifest_ref to a previous \
-             manifest.json artifact"
-        )
-    })?;
-    fetch_previous_artifact(activities, manifest_ref, "state_manifest_ref", "state manifest")
-        .await
-        .map(Some)
+    if needs.run_results {
+        let reference = input.state_run_results_ref.as_deref();
+        previous.run_results = Some(fetch("result:", "state_run_results_ref", reference).await?);
+    }
+    if needs.sources {
+        let (older, newer) = (input.state_sources_ref.as_deref(), input.sources_ref.as_deref());
+        previous.sources = Some((
+            fetch("source_status:", "state_sources_ref", older).await?,
+            fetch("source_status:", "sources_ref", newer).await?,
+        ));
+    }
+    Ok(previous)
 }
 
 /// Plan activity inner logic — called from DbtActivities::plan_project.
@@ -203,9 +199,9 @@ pub async fn plan_project_inner(
         .check(&input.env, input.target.as_deref(), &state.default_target)?;
 
     validate_microbatch_window(&input)?;
-    // The mode is parsed up front so an unrecognised value is rejected before
-    // any graph work, and on every run rather than only on filtered ones.
-    let indirect_mode = parse_indirect_selection(input.indirect_selection.as_deref())?;
+    // Resolved up front so a selection that cannot be read is rejected before
+    // any graph work.
+    let needs = RunSelection::resolve(&state.resolver_state, &input)?.needs();
     let input = Arc::new(input);
 
     let selected_ids = {
@@ -213,12 +209,15 @@ pub async fn plan_project_inner(
         crate::dbt_pool::run(move || select_command_node_ids(&state, &input)).await??
     };
 
-    let state_manifest = fetch_state_manifest(activities, &input).await?;
+    let previous = fetch_previous_artifacts(activities, &input, needs).await?;
 
     let selected_ids = {
         let (state, input) = (Arc::clone(&state), Arc::clone(&input));
+        // dbt's selector engine reports through dbt's telemetry, which expects
+        // an invocation above it.
+        let span = invocation_span(&invocation_id, &format!("dbt {}", input.command));
         crate::dbt_pool::run(move || {
-            filter_selection(&state, &input, indirect_mode, selected_ids, state_manifest.as_deref())
+            span.in_scope(|| filter_selection(&state, &input, selected_ids, &previous))
         })
         .await??
     };
@@ -272,7 +271,7 @@ pub async fn plan_project_inner(
         &state.project_name,
         &input.command,
         input.target.as_deref(),
-        input.select.as_deref(),
+        input.select.as_deref().or(input.selector.as_deref()),
         &activities.registered_attrs.0,
     );
 

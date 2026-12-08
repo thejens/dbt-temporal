@@ -158,6 +158,7 @@ fn result(id: &str, status: NodeStatus) -> NodeExecutionResult {
         freshness: None,
         compiled_code_ref: None,
         relation_name: None,
+        thread_id: None,
     }
 }
 
@@ -367,13 +368,14 @@ fn a_nodes_activity_input_resolves_to_the_runs_effective_env() {
     let run = run_of(&f);
 
     let resolved =
-        crate::workflow::node_activity::node_execution_input(&f.plan, &run.run_scope, "a")
+        crate::workflow::node_activity::node_execution_input(&f.plan, &run.run_scope, "a", 2)
             .resolve();
 
     assert_eq!(resolved.unique_id, "a");
     assert_eq!(resolved.invocation_id, f.plan.invocation_id);
     assert_eq!(resolved.project, f.plan.project);
     assert_eq!(resolved.command, "run");
+    assert_eq!(resolved.thread_id.as_deref(), Some("Thread-2"));
     assert_eq!(resolved.env, f.env);
 }
 

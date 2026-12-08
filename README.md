@@ -130,15 +130,16 @@ For production setups (Temporal Cloud, health checks, graceful shutdown, read-on
 ### Execution
 
 - **Parallel DAG execution.** Every node whose dependencies have finished runs concurrently as a Temporal activity, with automatic retries for transient adapter errors.
-- **All the dbt commands a scheduler needs.** `build`, `run`, `test`, `seed`, `snapshot`, `compile`, `list`, `source-freshness` and `freshness`, with `--select` / `--exclude`, `--target`, `--vars`, `--full-refresh` and `--fail-fast` as [workflow input](docs/workflow-input.md).
-- **Slim CI, defer and retry.** `state:` selectors against a previous manifest, `--defer` to production relations, and re-running only the nodes that failed in an earlier run.
+- **All the dbt commands a scheduler needs.** `build`, `run`, `test`, `seed`, `snapshot`, `compile`, `list`, `source-freshness` and `freshness`, with `--select` / `--exclude` / `--selector`, `--target`, `--vars`, `--full-refresh` and `--fail-fast` as [workflow input](docs/workflow-input.md).
+- **Slim CI, defer and retry.** `state:`, `result:` and `source_status:` selectors against a previous run's artifacts, `--defer` to production relations, and re-running only the nodes that failed in an earlier run.
 - **Runs of any size.** A run that outgrows Temporal's history limit continues as a new execution on its own, keeping one identity and one set of artifacts.
 - **Live control.** Query progress and toggle fail-fast on a running workflow.
 
 ### dbt compatibility
 
+- **One run identity.** `invocation_id`, `run_started_at` and `thread_id` are the same in Jinja and in the artifacts, on every worker, and `invocation_id` is the [Temporal run ID](docs/architecture.md#run-identity).
 - **Full hook parity.** `on-run-start` / `on-run-end` with the standard `results` context, and per-model `pre-hook` / `post-hook`.
-- **Selectors.** 20 of dbt's 24 selector methods, with dbt's own glob rules. Methods that need artifacts the worker does not have (`result:`, `source_status:`) are rejected by name rather than silently matching nothing. See [selector semantics](docs/selector-semantics.md).
+- **Selectors.** Evaluated by dbt's own selector engine: every method, graph operator and `selectors.yml` definition, default selectors included. See [selector semantics](docs/selector-semantics.md).
 - **Unit tests.** `unit_tests:` run as activities in `dbt build` and `dbt test`, against `given` fixtures (dict, CSV or SQL). A unit test runs before its model, and a failure skips the model and everything downstream.
 - **Freshness.** `source-freshness` measures sources; `freshness` also measures models that declare a freshness SLA. A node past `error_after` fails the run, and results are written to `sources.json`.
 - **Project checks.** SQL under `check-paths` queries the project's own metadata (`dbt.models`, `dbt.checks`, …) and gates the build before any hook or model runs.
@@ -152,6 +153,7 @@ For production setups (Temporal Cloud, health checks, graceful shutdown, read-on
 - **Remote project sources.** Fetch projects at startup from git (`git+https://`, `git+ssh://`, pinned to a commit), S3 or GCS, including private repositories.
 - **Per-workflow environment overrides.** Each workflow can override `env_var()` values, including the ones `profiles.yml` reads, so one worker serves many warehouses, schemas or tenants in parallel. Anyone who can start a workflow can otherwise redirect the worker's credentials with them, so `ALLOWED_ENV_OVERRIDES` and `ALLOWED_TARGETS` can restrict what a workflow may set. See [env overrides](docs/env-overrides.md#security-restricting-what-a-workflow-can-override).
 - **Lifecycle hooks.** `pre_run`, `on_success` and `on_failure` start arbitrary Temporal child workflows, in any language, for validation, notifications, catalog updates or conditional skipping. See [hooks](docs/hooks.md).
+- **Call dbt from other namespaces.** With `NEXUS_ENABLED`, the worker serves `dbt_run` as a [Nexus operation](docs/configuration.md#cross-namespace-invocation-nexus), so another team's workflow, in any language, can run dbt and wait for the result. Experimental.
 - **Artifact storage.** `run_results.json`, `manifest.json` and a CLI-style run log on local disk, S3 or GCS.
 - **Observability.** Live node status in workflow memos, per-node activity names in the timeline, search attributes for filtering runs, Prometheus metrics and OpenTelemetry export.
 
@@ -203,7 +205,8 @@ temporal workflow update execute -w <workflow-id> --name set_fail_fast -i true
 | Document | Contents |
 |----------|----------|
 | [Workflow input](docs/workflow-input.md) | Every `dbt_run` input field, the supported commands, slim CI, retry and scheduling |
-| [Configuration](docs/configuration.md) | Environment variables: Temporal connection, project discovery, artifact storage, search attributes, worker tuning, observability |
+| [Selector semantics](docs/selector-semantics.md) | Selector methods, `selectors.yml`, indirect selection, and how they compare with dbt Core |
+| [Configuration](docs/configuration.md) | Environment variables: Temporal connection, project discovery, artifact storage, search attributes, worker tuning, Nexus, observability |
 | [Deployment](docs/deployment.md) | Container images, Kubernetes, Cloud Run, ECS, Azure; health checks, graceful shutdown, Temporal Cloud |
 | [Helm chart](charts/dbt-temporal/README.md) | Chart values and recipes for Kubernetes: `oci://ghcr.io/thejens/charts/dbt-temporal` |
 | [Hooks](docs/hooks.md) | dbt project hooks and Temporal lifecycle hooks: events, error policies, skipping a run, injecting env |
@@ -229,7 +232,7 @@ A single activity retries the whole build and shows one opaque step. dbt-tempora
 Yes, with an API key or mTLS. See [deployment](docs/deployment.md#temporal-cloud).
 
 **How do I schedule runs?**
-With [Temporal Schedules](https://docs.temporal.io/schedule), or by starting `dbt_run` from another workflow. See [scheduling](docs/workflow-input.md#scheduling).
+With [Temporal Schedules](https://docs.temporal.io/schedule), or by starting `dbt_run` from another workflow, across namespaces through [Nexus](docs/configuration.md#cross-namespace-invocation-nexus). See [scheduling](docs/workflow-input.md#scheduling).
 
 **Can one worker serve several projects or environments?**
 Yes. A worker can load several projects, and each workflow can override `target` and `env_var()` values, including warehouse credentials.

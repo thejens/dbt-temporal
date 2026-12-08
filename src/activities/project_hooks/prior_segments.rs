@@ -76,6 +76,7 @@ mod tests {
             freshness: None,
             compiled_code_ref: None,
             relation_name: None,
+            thread_id: None,
         }
     }
 

@@ -15,8 +15,8 @@ use temporalio_sdk::{WorkflowContext, WorkflowTermination};
 
 use crate::activities::DbtActivities;
 use crate::types::{
-    DbtRunInput, ExecutionPlan, NodeActivityInput, NodeExecutionResult, NodeStatus, NodeStatusTree,
-    RetryConfig, RunScope, TimeoutConfig,
+    DbtRunInput, ExecutionPlan, NodeExecutionResult, NodeStatus, NodeStatusTree, RetryConfig,
+    RunScope, TimeoutConfig,
 };
 
 use super::DbtRunWorkflow;
@@ -30,6 +30,7 @@ use super::helpers::{
     upsert_node_status,
 };
 use super::node_activity::{node_activity_options, node_execution_input};
+use super::threads::{ThreadPool, thread_name};
 
 /// Cap memo writes for deep DAGs — upsert on this cadence on quiet levels.
 /// Levels with failures or cancellation always upsert immediately.
@@ -302,7 +303,7 @@ async fn execute_one_level(
     // First pass: classify each node as skip-due-to-upstream-failure or schedule.
     // Must collect schedule list before any execute_activity call (which borrows
     // ctx) so we can upsert memo first.
-    let mut nodes_to_schedule: Vec<(String, NodeActivityInput, Option<String>)> = Vec::new();
+    let mut nodes_to_schedule: Vec<(String, Option<String>)> = Vec::new();
     for unique_id in level {
         if is_blocked_by_failed_upstream(
             state.plan,
@@ -337,13 +338,11 @@ async fn execute_one_level(
 
         set_node_status(state.node_status, unique_id, NodeStatus::Running);
 
-        let node_input = node_execution_input(state.plan, state.run_scope, unique_id);
-
         // Per-node labelling in Temporal UI: the summary is the Gantt chart
         // display; the activity id is chosen where the activity is started.
         let activity_label = format_activity_label(state.plan, unique_id);
 
-        nodes_to_schedule.push((unique_id.clone(), node_input, activity_label));
+        nodes_to_schedule.push((unique_id.clone(), activity_label));
     }
 
     // Memo: mark level as running (skipped nodes already set above).
@@ -356,7 +355,7 @@ async fn execute_one_level(
     {
         let running: Vec<&str> = nodes_to_schedule
             .iter()
-            .filter_map(|(_, _, label)| label.as_deref())
+            .filter_map(|(_, label)| label.as_deref())
             .collect();
         if !running.is_empty() {
             ctx.set_current_details(format_running_details(
@@ -381,47 +380,51 @@ async fn execute_one_level(
     // window is scheduled in one go.
     let level_node_ids: Vec<String> = nodes_to_schedule
         .iter()
-        .map(|(unique_id, _, _)| unique_id.clone())
+        .map(|(unique_id, _)| unique_id.clone())
         .collect();
     let mut pending: std::collections::VecDeque<_> = nodes_to_schedule.into();
     let mut futures = std::collections::VecDeque::new();
+    let mut threads = ThreadPool::default();
 
     // Take the next node off the queue and start it, if the window has room.
-    let fill_window =
-        |pending: &mut std::collections::VecDeque<(String, NodeActivityInput, Option<String>)>,
-         futures: &mut std::collections::VecDeque<_>| {
-            for (unique_id, node_input, activity_label) in take_startable(pending, futures.len()) {
-                let activity_id =
-                    format_activity_id(state.plan, &unique_id, state.unique_activity_ids);
-                let future = ctx.execute_activity(
-                    DbtActivities::execute_node,
-                    node_input,
-                    node_activity_options(
-                        state.plan,
-                        state.timeouts,
-                        state.retry_config,
-                        &unique_id,
-                        activity_id,
-                        activity_label,
-                    ),
-                );
-                futures.push_back((unique_id, future));
-            }
-        };
-    fill_window(&mut pending, &mut futures);
+    let fill_window = |pending: &mut std::collections::VecDeque<(String, Option<String>)>,
+                       futures: &mut std::collections::VecDeque<_>,
+                       threads: &mut ThreadPool| {
+        for (unique_id, activity_label) in take_startable(pending, futures.len()) {
+            let thread = threads.acquire();
+            let activity_id = format_activity_id(state.plan, &unique_id, state.unique_activity_ids);
+            let future = ctx.execute_activity(
+                DbtActivities::execute_node,
+                node_execution_input(state.plan, state.run_scope, &unique_id, thread),
+                node_activity_options(
+                    state.plan,
+                    state.timeouts,
+                    state.retry_config,
+                    &unique_id,
+                    activity_id,
+                    activity_label,
+                ),
+            );
+            futures.push_back((unique_id, thread, future));
+        }
+    };
+    fill_window(&mut pending, &mut futures, &mut threads);
 
     // Collect results for this level. Track which nodes have been processed
     // so we can mark the rest as cancelled if the workflow is cancelled mid-level.
     let mut processed_in_level = BTreeSet::new();
 
-    while let Some((unique_id, future)) = futures.pop_front() {
+    while let Some((unique_id, thread, future)) = futures.pop_front() {
         let label = node_label(state.plan, &unique_id);
 
         // One node leaving the window lets the next one in.
-        fill_window(&mut pending, &mut futures);
+        fill_window(&mut pending, &mut futures, &mut threads);
 
-        match future.await {
-            Ok(result) => {
+        let outcome = future.await;
+        threads.release(thread);
+        let thread_id = Some(thread_name(thread));
+        match outcome {
+            Ok(mut result) => {
                 processed_in_level.insert(unique_id.clone());
 
                 let status = classify_result_status(result.status);
@@ -433,6 +436,7 @@ async fn execute_one_level(
                     format_result_tag(status, result.message.as_deref(), result.execution_time);
                 state.log_lines.push(format!("{label}  [{tag}]"));
                 set_node_status(state.node_status, &unique_id, status);
+                result.thread_id = thread_id;
                 state.all_results.push(result);
             }
             Err(e) => {
@@ -442,7 +446,10 @@ async fn execute_one_level(
                     *state.was_cancelled = true;
                     state.log_lines.push(format!("{label}  [CANCELLED]"));
                     set_node_status(state.node_status, &unique_id, NodeStatus::Cancelled);
-                    state.all_results.push(cancelled_result(&unique_id));
+                    state.all_results.push(NodeExecutionResult {
+                        thread_id,
+                        ..cancelled_result(&unique_id)
+                    });
 
                     mark_remaining_level_as_cancelled(
                         &level_node_ids,
@@ -458,10 +465,11 @@ async fn execute_one_level(
                 *state.had_failure = true;
                 state.failed_nodes.insert(unique_id.clone());
                 set_node_status(state.node_status, &unique_id, NodeStatus::Error);
-                state.all_results.push(error_result(
-                    &unique_id,
-                    &format!("activity failed: {}", activity_error_message(&e)),
-                ));
+                let message = format!("activity failed: {}", activity_error_message(&e));
+                state.all_results.push(NodeExecutionResult {
+                    thread_id,
+                    ..error_result(&unique_id, &message)
+                });
             }
         }
     }

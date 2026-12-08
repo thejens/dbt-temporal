@@ -181,6 +181,7 @@ mod tests {
             freshness: None,
             compiled_code_ref: None,
             relation_name: None,
+            thread_id: None,
         }];
         let phs = build_project_hooks_input(
             ProjectHookPhase::OnRunEnd,

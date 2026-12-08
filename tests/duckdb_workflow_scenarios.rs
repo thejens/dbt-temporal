@@ -177,6 +177,10 @@ fn run_input(fail_fast: bool) -> DbtRunInput {
         event_time_end: None,
         retry_from: None,
         state_manifest_ref: None,
+        selector: None,
+        state_run_results_ref: None,
+        state_sources_ref: None,
+        sources_ref: None,
     }
 }
 
@@ -412,6 +416,45 @@ fn a_run_continues_as_new_mid_dag_and_finishes_every_node() -> Result<()> {
     ids.dedup();
     assert_eq!(ids.len(), expected, "every node exactly once across segments");
     assert!(results.iter().all(|r| r["status"] == "success"));
+    Ok(())
+}
+
+/// One identity for the whole run, as in a single dbt process: every node
+/// renders the `invocation_id` of the execution the caller started, including
+/// those that ran after a continuation, and the `thread_id` its row in
+/// `run_results.json` reports.
+#[test]
+fn every_node_of_a_continued_run_shares_its_identity() -> Result<()> {
+    let sql = "select '{{ thread_id }}|{{ invocation_id }}|{{ flags.INVOCATION_ID }}|\
+               {{ invocation_args_dict.invocation_id }}' as identity";
+    let models = models_outgrowing_one_history(sql);
+    let project = write_project(&models)?;
+    let (run_id, output) = scenario(&project, 4, |client, task_queue| async move {
+        let handle = start(&client, &task_queue, false).await?;
+        let run_id = handle
+            .run_id()
+            .context("a started run has an id")?
+            .to_string();
+        let raw = handle
+            .get_result(WorkflowGetResultOptions::default())
+            .await?;
+        let payload = raw.payloads.first().context("no result payload")?;
+        Ok((run_id, serde_json::from_slice::<DbtRunOutput>(&payload.data)?))
+    })?;
+    assert!(output.node_results_partial, "the run should have continued as new");
+    assert_eq!(output.invocation_id, run_id);
+
+    let run_results = read_run_results(&project)?;
+    assert_eq!(run_results["metadata"]["invocation_id"], run_id.as_str());
+    let rows = run_results["results"].as_array().context("results")?;
+    assert_eq!(rows.len(), models.len());
+    for row in rows {
+        let thread = row["thread_id"].as_str().context("thread_id")?;
+        assert!(thread.starts_with("Thread-") && thread != "Thread-0", "{row}");
+        let identity = format!("{thread}|{run_id}|{run_id}|{run_id}");
+        let compiled = row["compiled_code"].as_str().context("compiled_code")?;
+        assert!(compiled.contains(&identity), "expected {identity} in {compiled}");
+    }
     Ok(())
 }
 

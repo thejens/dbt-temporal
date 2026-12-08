@@ -1479,6 +1479,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
+name = "clean-path"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aaa6b4b263a5d737e9bf6b7c09b72c41a5480aec4d7219af827f6564e950b6a5"
+
+[[package]]
 name = "clru"
 version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2783,6 +2789,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "dbt-scheduler"
+version = "2.0.15"
+source = "git+https://github.com/dbt-labs/dbt?rev=7315d40b86169f6439d7a7f5dc65027ae27cdc9b#7315d40b86169f6439d7a7f5dc65027ae27cdc9b"
+dependencies = [
+ "clean-path",
+ "datafusion-expr",
+ "dbt-adapter",
+ "dbt-adapter-core",
+ "dbt-common",
+ "dbt-dag",
+ "dbt-frontend-common",
+ "dbt-fusion-workspace-hack",
+ "dbt-schemas",
+ "dbt-yaml",
+ "glob",
+ "indexmap 2.14.2",
+ "tracing",
+]
+
+[[package]]
 name = "dbt-schema-store"
 version = "2.0.15"
 source = "git+https://github.com/dbt-labs/dbt?rev=7315d40b86169f6439d7a7f5dc65027ae27cdc9b#7315d40b86169f6439d7a7f5dc65027ae27cdc9b"
@@ -2949,6 +2975,7 @@ dependencies = [
  "dbt-parser",
  "dbt-profile",
  "dbt-runtime",
+ "dbt-scheduler",
  "dbt-schemas",
  "dbt-telemetry",
  "dbt-tracing",
@@ -5854,18 +5881,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nix"
-version = "0.32.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
-dependencies = [
- "bitflags 2.13.2",
- "cfg-if",
- "cfg_aliases",
- "libc",
-]
-
-[[package]]
 name = "nonempty"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6073,7 +6088,7 @@ dependencies = [
  "hyper",
  "itertools 0.15.0",
  "md-5",
- "nix 0.31.4",
+ "nix",
  "parking_lot 0.12.5",
  "percent-encoding",
  "quick-xml",
@@ -10641,7 +10656,7 @@ dependencies = [
  "libc",
  "lzma-rust2",
  "memchr",
- "nix 0.32.0",
+ "nix",
  "pbkdf2 0.13.0",
  "ppmd-rust",
  "sha1 0.11.0",

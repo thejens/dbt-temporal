@@ -39,6 +39,10 @@ pub struct NodeExecutionInput {
     /// the worker's parse-time value.
     #[serde(default)]
     pub run_started_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// The dbt thread the workflow assigned the node, for the `thread_id` Jinja
+    /// global. Absent in an input recorded by an earlier release.
+    #[serde(default)]
+    pub thread_id: Option<String>,
 }
 
 /// Result of executing a single node.
@@ -82,9 +86,19 @@ pub struct NodeExecutionResult {
     /// was describing the warehouse the *worker* started against instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relation_name: Option<String>,
+    /// The dbt thread the node ran in, recorded by the workflow that assigned
+    /// it. `None` for a node that never started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
 }
 
 impl NodeExecutionResult {
+    /// The thread as dbt reports it, which is `Thread-0` for a node that never
+    /// started.
+    pub fn thread_name(&self) -> &str {
+        self.thread_id.as_deref().unwrap_or("Thread-0")
+    }
+
     /// The result for a node that never reached the warehouse: skipped,
     /// cancelled, rejected before it started, or merely listed.
     ///
@@ -108,6 +122,7 @@ impl NodeExecutionResult {
             freshness: None,
             compiled_code_ref: None,
             relation_name: None,
+            thread_id: None,
         }
     }
 }
@@ -224,6 +239,7 @@ mod tests {
             freshness: None,
             compiled_code_ref: None,
             relation_name: None,
+            thread_id: None,
         };
         let json = serde_json::to_string(&result)?;
         let back: NodeExecutionResult = serde_json::from_str(&json)?;

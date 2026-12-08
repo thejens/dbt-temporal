@@ -385,12 +385,13 @@ exposures:
 /// evaluated is still rejected, whatever the node set.
 #[tokio::test]
 async fn an_invalid_selector_fails_where_a_valid_empty_one_does_not() {
-    use dbt_temporal::activities::selectors::apply_selectors;
+    use dbt_temporal::activities::selection::RunSelection;
 
     let harness = Harness::build(&[("m", "select 1 as id")]).await;
-    let nodes = &harness.state().resolver_state.nodes;
     let select = |ids: Vec<String>, spec: &str| {
-        apply_selectors(ids, nodes, Some(spec), None, None, &|ids, _| ids)
+        let mut input = build_input("build");
+        input.select = Some(spec.to_string());
+        RunSelection::resolve(&harness.state().resolver_state, &input)?.apply(ids, None)
     };
 
     let all = select_command_node_ids(harness.state(), &build_input("build")).unwrap();
@@ -402,8 +403,8 @@ async fn an_invalid_selector_fails_where_a_valid_empty_one_does_not() {
 
     let err = select(none.clone(), "no_such_method:x").expect_err("unknown method");
     assert!(format!("{err:#}").contains("Invalid node selector method"), "{err:#}");
-    let err = select(none.clone(), "result:error").expect_err("method this planner lacks");
-    assert!(format!("{err:#}").contains("unsupported selector method"), "{err:#}");
+    let err = select(none.clone(), "state:modifed").expect_err("misspelled value");
+    assert!(format!("{err:#}").contains("invalid selector"), "{err:#}");
     let err = select(none, "tag:").expect_err("selector without a value");
     assert!(format!("{err:#}").contains("Invalid selector spec"), "{err:#}");
 }

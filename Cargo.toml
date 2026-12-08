@@ -104,6 +104,8 @@ dbt-csv = { git = "https://github.com/dbt-labs/dbt", rev = "7315d40b86169f6439d7
 # dbt's blocking pool. Warehouse connections live in thread-locals of its
 # workers and may only be opened there; see src/dbt_pool.rs.
 dbt-runtime = { git = "https://github.com/dbt-labs/dbt", rev = "7315d40b86169f6439d7a7f5dc65027ae27cdc9b" }
+# dbt's selector engine: matching, graph operators and indirect selection.
+dbt-scheduler = { git = "https://github.com/dbt-labs/dbt", rev = "7315d40b86169f6439d7a7f5dc65027ae27cdc9b" }
 # Project checks query the project's own metadata, never the warehouse.
 # `dbt-metadata` serialises the resolved state into parse epochs;
 # `dbt-index-core` owns the parse-safe `dbt.*` view definitions that read them.
@@ -142,10 +144,8 @@ chrono = { version = "0.4", features = ["serde"] }
 async-trait = "0.1"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
-# Selector value matching. dbt runs every selector value through this crate's
-# `Pattern`, so what a selector matches is defined by it — using anything else,
-# including a faithful reimplementation, is a divergence waiting to happen.
-# Pinned to the same version dbt's workspace uses.
+# Finds the `selectors.yml` definitions a `selector:` value names, with the
+# pattern rules dbt uses for it.
 glob = "0.3.2"
 arrow-select = "56"
 # Unit test result comparison (patched to the sdf-labs fork like all arrow crates).

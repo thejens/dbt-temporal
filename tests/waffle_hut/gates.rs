@@ -158,7 +158,7 @@ async fn test_planner_rejects_inputs_it_cannot_honour() -> Result<()> {
             // would match nothing and look like an empty change set.
             let input = make_input("build", Some("state:modified"), None, false);
             let failure = failure_of(&client, &task_queue, input).await?;
-            assert!(failure.contains("set state_manifest_ref"), "got: {failure}");
+            assert!(failure.contains("needs state_manifest_ref to be set"), "got: {failure}");
 
             let mut input = make_input("build", Some("state:modified"), None, false);
             input.state_manifest_ref = Some("previous/manifest.json".to_string());

@@ -36,8 +36,7 @@ pub(super) fn build_results_context(
             map.insert("message".to_owned(), optional(r.message.as_deref()));
             map.insert("failures".to_owned(), optional(r.failures));
             map.insert("compiled_code".to_owned(), optional(r.compiled_code.as_deref()));
-            // The artifact writer names the thread the same way; see its comment.
-            map.insert("thread_id".to_owned(), minijinja::Value::from("main"));
+            map.insert("thread_id".to_owned(), minijinja::Value::from(r.thread_name()));
             map.insert(
                 "timing".to_owned(),
                 minijinja::Value::from(r.timing.iter().map(timing_value).collect::<Vec<_>>()),

@@ -73,6 +73,7 @@ pub(super) fn compile_only_result(
         // Compile-only: nothing was written, so there is nothing to reference.
         compiled_code_ref: None,
         relation_name: None,
+        thread_id: None,
     }
 }
 
@@ -252,6 +253,7 @@ pub(super) fn measure_freshness(
         freshness: Some(outcome),
         compiled_code_ref: None,
         relation_name: executed_relation_name(&compiled.node_context),
+        thread_id: None,
     })
 }
 

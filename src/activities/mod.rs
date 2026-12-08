@@ -7,7 +7,6 @@ mod catalog;
 pub mod dag;
 pub mod execute_node;
 pub mod heartbeat;
-pub mod indirect;
 pub mod node_helpers;
 pub mod node_serialization;
 pub mod node_telemetry;
@@ -17,7 +16,7 @@ pub mod project_hooks;
 pub mod render_env;
 pub mod retry;
 pub mod segment_state;
-pub mod selectors;
+pub mod selection;
 pub mod store_artifacts;
 
 use std::sync::Arc;

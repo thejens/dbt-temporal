@@ -95,10 +95,10 @@ for you.
 
 # Supported selector methods
 
-dbt-temporal parses the full dbt selector grammar (via `dbt-common`) and
-evaluates every method decidable from the parsed manifest, plus the `state:`
-comparison against a previous manifest. The four that need data the worker does
-not have at plan time are **rejected** with an error naming the method.
+Selectors are parsed and evaluated by dbt's own selector engine
+(`dbt-scheduler`), so every method, graph operator and `selectors.yml`
+definition means what it means to the dbt CLI. The methods that compare against
+a previous run need its artifacts named in the workflow input.
 
 Values are matched the way dbt matches them: verbatim when the value holds no
 pattern characters, and as a shell glob (`*`, `?`, `[a-z]`, `[!a-z]`, and `**`
@@ -119,13 +119,12 @@ as a whole path component) when it does.
 | `version:` | yes | `latest`, `prerelease`, `old`, `none`, read from the model's declared version |
 | `source:` | yes | `<source>`, `<source>.<table>`, `<package>.<source>.<table>` |
 | `exposure:`, `metric:`, `saved_query:`, `semantic_model:`, `function:`, `unit_test:` | yes | `<name>` or `<package>.<name>` |
-| `state:new`, `state:modified[.body]` | yes | requires `state_manifest_ref`; compares node bodies, falling back to file checksums. `state:modified` warns that it reads only those two |
-| `state:modified.configs`, `.relation`, `.persisted_descriptions`, `.macros`, `.contract` | **no** | names a dimension this comparison does not read; answering with the body comparison would select the wrong nodes |
-| `state:old`, `state:unmodified` | yes | |
-| `result:` | **no** | needs `run_results.json` from a previous run |
-| `source_status:` | **no** | needs `sources.json` from a previous source freshness run |
-| `column:` | **no** | dbt-internal column lineage, not a run selector |
-| `selector:` | **no** | names a `selectors.yml` definition, which is not read |
+| `state:new`, `old`, `unmodified`, `modified` | yes | requires `state_manifest_ref` |
+| `state:modified.body`, `.configs`, `.relation`, `.persisted_descriptions`, `.macros`, `.contract` | yes | requires `state_manifest_ref` |
+| `result:` | yes | requires `state_run_results_ref` |
+| `source_status:fresher` | yes | requires `state_sources_ref` and `sources_ref` |
+| `selector:` | yes | a `selectors.yml` definition, by name or pattern |
+| `column:` | yes | selects the whole node, as dbt does when running |
 
 Graph operators (`+model`, `model+`, `N+model`, `@model`), unions (space) and
 intersections (comma) work with any supported method.
@@ -144,35 +143,21 @@ effect, as in dbt v2's scheduler.
 Whether a run needs a previous manifest for `state:` is decided from the parsed
 selectors, so `tag:my_state:thing` does not trigger it.
 
-An exclude expression nested inside a compound selector exists in dbt only in
-`selectors.yml` definitions. The text a worker receives cannot express one, and
-a selector tree that contains one is rejected rather than read as an include.
-
 A selector may name a resource type the command cannot execute. The command's
-own node-type filter runs first, so `--select exposure:weekly` under `run`
-narrows to nothing and ends as an empty run (see below) — but `--select
+own node-type filter applies to the result, so `test --select my_model` runs the
+tests on that model; `--select exposure:weekly` under `run`
+narrows to nothing and ends as an empty run (see below), but `--select
 +exposure:weekly` selects the models that exposure is built from, and
 `--select source:raw+` selects everything downstream of a source. Naming a
 non-executable resource as a *graph seed* is the point of supporting these
 methods.
 
-A supported method whose value it cannot read is rejected the same way an
-unsupported method is: `exposure:a.b.c` names no exposure, `test_type:integration`
-names no test type, and `config:materialized` names no config key. Silently
-matching nothing would hide the typo.
+## Values that cannot match
 
-## Why rejection rather than "matches nothing"
-
-An unevaluable method contributes an empty match set. Alone that would look
-like an empty run, and in the two positions that matter it is silent:
-
-- inside a union (`--select "tag:nightly result:error"`) it drops the nodes the
-  second half asked for, and the run reports success having built less than
-  requested;
-- in `--exclude` it excludes nothing, so the run builds *more* than requested.
-
-Both produce a green run with the wrong node set, so the planner fails fast
-instead.
+dbt accepts some misspelled values and matches nothing with them, such as
+`state:modifed` or `test_type:integration`. Inside a union that silently builds
+less than was asked for, and in `exclude` it builds more. The planner rejects
+these instead.
 
 ## A selection that matches nothing
 
@@ -213,6 +198,11 @@ Indirect selection only adds tests and unit tests — it never pulls in a model
 you did not select. A unit test is judged by the model it tests, not by the
 nodes named in its fixtures.
 
+As in dbt v2, the mode applies to each term of a selection on its own. With
+`cautious` or `buildable`, `"select": "a b"` leaves out a test that needs both
+`a` and `b`, because neither term has both; one term that matches both, such as
+a path or a tag, includes it. dbt Core combines the terms first.
+
 Selection runs in dbt's order: `--select` narrows, indirect selection expands
 what survived, and `--exclude` is subtracted from that. Excluding last is what
 makes an explicit exclusion stick — `--select my_model --exclude its_test` runs
@@ -232,4 +222,12 @@ behavior.
 
 ## `selectors.yml`
 
-Named selectors are not read — pass the expanded selector string instead.
+Pass a definition's name as `selector`, or use `selector:<name>` inside `select`
+or `exclude`:
+
+```json
+{"command": "build", "selector": "nightly"}
+```
+
+`selector` cannot be combined with `select`. A definition marked `default: true`
+applies to every run that sets none of `select`, `exclude` and `selector`.

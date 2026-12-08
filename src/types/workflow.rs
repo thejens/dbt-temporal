@@ -113,6 +113,10 @@ pub struct DbtRunInput {
     pub select: Option<String>,
     /// --exclude filter
     pub exclude: Option<String>,
+    /// `--selector`: a selector defined in the project's `selectors.yml`.
+    /// Cannot be combined with `select`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selector: Option<String>,
     /// `--indirect-selection`: how far to pull in tests hanging off the
     /// selected nodes. `eager` (dbt's default), `cautious`, `buildable`, or
     /// `empty`. Only meaningful alongside `select`/`exclude`.
@@ -172,6 +176,17 @@ pub struct DbtRunInput {
     /// `defer_manifest_ref`.
     #[serde(default)]
     pub state_manifest_ref: Option<String>,
+    /// Path/URI of a previous run_results.json used by `result:` selectors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_run_results_ref: Option<String>,
+    /// Path/URI of the older of the two sources.json that `source_status:`
+    /// selectors compare.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_sources_ref: Option<String>,
+    /// Path/URI of the newer one, usually from a `source-freshness` run made
+    /// just before this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sources_ref: Option<String>,
     /// Set only by continue-as-new, never by a caller. Points at the state the
     /// previous segment of this run spilled to the artifact store.
     ///
@@ -275,6 +290,10 @@ mod tests {
             event_time_end: None,
             retry_from: None,
             state_manifest_ref: None,
+            selector: None,
+            state_run_results_ref: None,
+            state_sources_ref: None,
+            sources_ref: None,
         };
         let json = serde_json::to_string(&input)?;
         let back: DbtRunInput = serde_json::from_str(&json)?;
@@ -354,6 +373,10 @@ mod tests {
             event_time_end: None,
             retry_from: None,
             state_manifest_ref: None,
+            selector: None,
+            state_run_results_ref: None,
+            state_sources_ref: None,
+            sources_ref: None,
         };
         let env = input.base_env();
         assert_eq!(env.get("API_TOKEN").map(String::as_str), Some("secret-123"));
@@ -384,6 +407,10 @@ mod tests {
             event_time_end: None,
             retry_from: None,
             state_manifest_ref: None,
+            selector: None,
+            state_run_results_ref: None,
+            state_sources_ref: None,
+            sources_ref: None,
         };
         let env = input.base_env();
         let underscore = env
@@ -421,6 +448,10 @@ mod tests {
             event_time_end: None,
             retry_from: None,
             state_manifest_ref: None,
+            selector: None,
+            state_run_results_ref: None,
+            state_sources_ref: None,
+            sources_ref: None,
         };
         let env = input.base_env();
         let underscore = env

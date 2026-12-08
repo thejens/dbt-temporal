@@ -178,6 +178,8 @@ fn run_project_hooks_body(
             full_refresh: input.full_refresh,
             invocation_id: &input.invocation_id,
             run_started_at: input.run_started_at,
+            // Hooks run outside the node threads.
+            thread_id: None,
         },
         state.adapter_engines.default_type(),
         &phase,

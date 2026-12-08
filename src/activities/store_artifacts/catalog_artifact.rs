@@ -48,6 +48,7 @@ pub(super) async fn generate_and_store_catalog(
                         full_refresh: false,
                         invocation_id: &invocation_id,
                         run_started_at: None,
+                        thread_id: None,
                     },
                 )
             })

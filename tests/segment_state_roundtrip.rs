@@ -101,6 +101,7 @@ fn sample_state() -> RunSegmentState {
             freshness: None,
             compiled_code_ref: None,
             relation_name: None,
+            thread_id: None,
         }],
         log_lines: vec!["1 of 3 START model.p.done".to_string()],
         node_status: NodeStatusTree { nodes },

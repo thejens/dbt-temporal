@@ -44,6 +44,7 @@ pub(super) fn execute_node_body(
         full_refresh: input.full_refresh,
         invocation_id: &input.invocation_id,
         run_started_at: input.run_started_at,
+        thread_id: input.thread_id.as_deref(),
     };
     let render_env =
         render_env::prepare_render_env(state, &overrides, run.base.adapter, run.unique_id)?;

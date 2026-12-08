@@ -21,6 +21,7 @@ fn flat_node_input(input: &DbtRunInput, env: &BTreeMap<String, String>) -> NodeE
         vars: input.vars.clone(),
         full_refresh: input.full_refresh,
         run_started_at: None,
+        thread_id: None,
     }
 }
 

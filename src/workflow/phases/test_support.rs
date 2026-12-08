@@ -58,5 +58,9 @@ pub(super) fn empty_input() -> DbtRunInput {
         event_time_end: None,
         retry_from: None,
         state_manifest_ref: None,
+        selector: None,
+        state_run_results_ref: None,
+        state_sources_ref: None,
+        sources_ref: None,
     }
 }
